@@ -25,11 +25,11 @@ This tool was built as a test application for [streamlit-pdf-viewer](https://git
 ## Getting started
 
 ```shell
-pip install -r requirements
+pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
-The Grobid URL should be provideed via environment variables, or via a `.env` file, which should be created in the the root folder of the project. 
+The Grobid URL should be provided via environment variables, or via a `.env` file, which should be created in the root folder of the project. 
 Here an example of how the project is configured to hit the local Grobid instance: 
 
 ```

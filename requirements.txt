@@ -1,6 +1,6 @@
 python-dotenv
 beautifulsoup4
 lxml
-grobid-client-python
+grobid-client-python>=0.2.0
 watchdog
 streamlit-pdf-viewer==0.0.26

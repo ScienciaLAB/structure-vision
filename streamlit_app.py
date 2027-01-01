@@ -1,6 +1,4 @@
 import os
-from hashlib import blake2b
-from tempfile import NamedTemporaryFile
 
 import dotenv
 from grobid_client.grobid_client import GrobidClient
@@ -48,21 +46,11 @@ st.set_page_config(
     page_icon="",
     initial_sidebar_state="expanded",
     menu_items={
-        'Get Help': 'https://github.com/lfoppiano/pdf-struct',
-        'Report a bug': "https://github.com/lfoppiano/pdf-struct/issues",
+        'Get Help': 'https://github.com/lfoppiano/structure-vision',
+        'Report a bug': "https://github.com/lfoppiano/structure-vision/issues",
         'About': "View the structures extracted by Grobid."
     }
 )
-
-# from glob import glob
-# import streamlit as st
-#
-# paths = glob("/Users/lfoppiano/kDrive/library/articles/materials informatics/polymers/*.pdf")
-# for id, (tab,path) in enumerate(zip(st.tabs(paths),paths)):
-#     with tab:
-#         with st.container(height=600):
-#             pdf_viewer(path, width=500, render_text=True)
-
 
 with st.sidebar:
     if st.session_state['binary']:
@@ -73,17 +61,19 @@ with st.sidebar:
                             help="Enable the selection and copy-paste on the PDF")
 
     st.header("Highlights")
-    highlight_title = st.toggle('Title', value=True, disabled=not st.session_state['uploaded'])
-    highlight_person_names = st.toggle('Person Names', value=True, disabled=not st.session_state['uploaded'])
-    highlight_affiliations = st.toggle('Affiliations', value=True, disabled=not st.session_state['uploaded'])
-    highlight_head = st.toggle('Head of sections', value=True, disabled=not st.session_state['uploaded'])
-    highlight_sentences = st.toggle('Sentences', value=False, disabled=not st.session_state['uploaded'])
-    highlight_paragraphs = st.toggle('Paragraphs', value=True, disabled=not st.session_state['uploaded'])
-    highlight_notes = st.toggle('Notes', value=True, disabled=not st.session_state['uploaded'])
-    highlight_formulas = st.toggle('Formulas', value=True, disabled=not st.session_state['uploaded'])
-    highlight_figures = st.toggle('Figures and tables', value=True, disabled=not st.session_state['uploaded'])
-    highlight_callout = st.toggle('References citations in text', value=True, disabled=not st.session_state['uploaded'])
-    highlight_citations = st.toggle('Citations', value=True, disabled=not st.session_state['uploaded'])
+    highlights = {
+        'title': st.toggle('Title', value=True, disabled=not st.session_state['uploaded']),
+        'persName': st.toggle('Person Names', value=True, disabled=not st.session_state['uploaded']),
+        'affiliation': st.toggle('Affiliations', value=True, disabled=not st.session_state['uploaded']),
+        'head': st.toggle('Head of sections', value=True, disabled=not st.session_state['uploaded']),
+        's': st.toggle('Sentences', value=False, disabled=not st.session_state['uploaded']),
+        'p': st.toggle('Paragraphs', value=True, disabled=not st.session_state['uploaded']),
+        'note': st.toggle('Notes', value=True, disabled=not st.session_state['uploaded']),
+        'formula': st.toggle('Formulas', value=True, disabled=not st.session_state['uploaded']),
+        'figure': st.toggle('Figures and tables', value=True, disabled=not st.session_state['uploaded']),
+        'ref': st.toggle('References citations in text', value=True, disabled=not st.session_state['uploaded']),
+        'biblStruct': st.toggle('Citations', value=True, disabled=not st.session_state['uploaded']),
+    }
 
     st.header("Annotations")
     annotation_thickness = st.slider(label="Annotation boxes border thickness", min_value=1, max_value=6, value=1)
@@ -135,13 +125,18 @@ def new_file():
     st.session_state['uploaded'] = True
     st.session_state['annotations'] = []
     st.session_state['binary'] = None
+    st.session_state['pages'] = None
+    st.session_state['page_selection'] = []
 
 
 @st.cache_resource
 def init_grobid():
+    if not os.environ.get("GROBID_URL"):
+        st.error("The GROBID_URL environment variable is not set. Please configure it (e.g. in a `.env` file).")
+        st.stop()
+
     grobid_client = GrobidClient(
         grobid_server=os.environ["GROBID_URL"],
-        batch_size=1000,
         coordinates=["p", "s", "persName", "biblStruct", "figure", "formula", "head", "note", "title", "ref",
                      "affiliation"],
         sleep_time=5,
@@ -175,18 +170,10 @@ def my_custom_annotation_handler(annotation):
     output_json = {
         "Index": annotation['index'],
         "Page": annotation['page'],
-        "Structure": annotations_to_element[annotation['type']],
+        "Structure": annotations_to_element.get(annotation['type'], annotation['type']),
     }
 
     annotations_component.json(output_json)
-
-
-def get_file_hash(fname):
-    hash_md5 = blake2b()
-    with open(fname, "rb") as f:
-        for chunk in iter(lambda: f.read(4096), b""):
-            hash_md5.update(chunk)
-    return hash_md5.hexdigest()
 
 
 st.title("Structure vision")
@@ -199,112 +186,45 @@ uploaded_file = st.file_uploader("Upload an article",
 
 if uploaded_file:
     if not st.session_state['binary']:
-        response = None
-        with (st.spinner('Reading file, calling Grobid...')):
+        with st.spinner('Reading file, calling Grobid...'):
             binary = uploaded_file.getvalue()
-            tmp_file = NamedTemporaryFile()
-            tmp_file.write(bytearray(binary))
-            st.session_state['binary'] = binary
-            response = init_grobid().process_structure(tmp_file.name)
+            response = init_grobid().process_structure(binary)
 
         if response is None:
             st.error("Error processing the document, maybe the Grobid instance is overloaded. Please try again.")
             st.stop()
 
-        annotations, pages = response
-
-        st.session_state['annotations'] = annotations if not st.session_state['annotations'] else st.session_state[
-            'annotations']
-        st.session_state['pages'] = pages if not st.session_state['pages'] else st.session_state['pages']
+        st.session_state['annotations'], st.session_state['pages'] = response
+        st.session_state['binary'] = binary
 
     if st.session_state['pages']:
         st.session_state['page_selection'] = placeholder.multiselect(
             "Select pages to display",
-            options=list(range(1, st.session_state['pages'])),
+            options=list(range(1, st.session_state['pages'] + 1)),
             default=[],
             help="The page number considered is the PDF number and not the document page number.",
             disabled=not st.session_state['pages'],
             key=2
         )
 
-    with (st.spinner("Rendering PDF document")):
-        annotations = st.session_state['annotations']
+    with st.spinner("Rendering PDF document"):
+        annotations = [a for a in st.session_state['annotations'] if highlights.get(a['type'], True)]
 
-        if not highlight_sentences:
-            annotations = list(filter(lambda a: a['type'] != 's', annotations))
+        viewer_args = {}
+        if st.session_state['size_in_pixel'] and height > -1:
+            viewer_args['height'] = height
 
-        if not highlight_paragraphs:
-            annotations = list(filter(lambda a: a['type'] != 'p', annotations))
-
-        if not highlight_title:
-            annotations = list(filter(lambda a: a['type'] != 'title', annotations))
-
-        if not highlight_head:
-            annotations = list(filter(lambda a: a['type'] != 'head', annotations))
-
-        if not highlight_citations:
-            annotations = list(filter(lambda a: a['type'] != 'biblStruct', annotations))
-
-        if not highlight_notes:
-            annotations = list(filter(lambda a: a['type'] != 'note', annotations))
-
-        if not highlight_callout:
-            annotations = list(filter(lambda a: a['type'] != 'ref', annotations))
-
-        if not highlight_formulas:
-            annotations = list(filter(lambda a: a['type'] != 'formula', annotations))
-
-        if not highlight_person_names:
-            annotations = list(filter(lambda a: a['type'] != 'persName', annotations))
-
-        if not highlight_figures:
-            annotations = list(filter(lambda a: a['type'] != 'figure', annotations))
-
-        if not highlight_affiliations:
-            annotations = list(filter(lambda a: a['type'] != 'affiliation', annotations))
-
-        if st.session_state['size_in_pixel']:
-            if height > -1:
-                pdf_viewer(
-                    input=st.session_state['binary'],
-                    width=width,
-                    height=height,
-                    annotations=annotations,
-                    pages_vertical_spacing=pages_vertical_spacing,
-                    annotation_outline_size=annotation_thickness,
-                    pages_to_render=st.session_state['page_selection'],
-                    # scroll_to_page=scroll_to_page,
-                    scroll_to_annotation=scroll_to_annotation,
-                    render_text=enable_text,
-                    resolution_boost=resolution_boost,
-                    on_annotation_click=my_custom_annotation_handler
-                )
-            else:
-                pdf_viewer(
-                    input=st.session_state['binary'],
-                    width=width,
-                    annotations=annotations,
-                    pages_vertical_spacing=pages_vertical_spacing,
-                    annotation_outline_size=annotation_thickness,
-                    pages_to_render=st.session_state['page_selection'],
-                    # scroll_to_page=scroll_to_page,
-                    scroll_to_annotation=scroll_to_annotation,
-                    render_text=enable_text,
-                    resolution_boost=resolution_boost,
-                    on_annotation_click=my_custom_annotation_handler
-                )
-
-        else:
-            pdf_viewer(
-                input=st.session_state['binary'],
-                width=width,
-                annotations=annotations,
-                pages_vertical_spacing=pages_vertical_spacing,
-                annotation_outline_size=annotation_thickness,
-                pages_to_render=st.session_state['page_selection'],
-                # scroll_to_page=scroll_to_page,
-                scroll_to_annotation=scroll_to_annotation,
-                render_text=enable_text,
-                resolution_boost=resolution_boost,
-                on_annotation_click=my_custom_annotation_handler
-            )
+        pdf_viewer(
+            input=st.session_state['binary'],
+            width=width,
+            annotations=annotations,
+            pages_vertical_spacing=pages_vertical_spacing,
+            annotation_outline_size=annotation_thickness,
+            pages_to_render=st.session_state['page_selection'],
+            # scroll_to_page=scroll_to_page,
+            scroll_to_annotation=scroll_to_annotation,
+            render_text=enable_text,
+            resolution_boost=resolution_boost,
+            on_annotation_click=my_custom_annotation_handler,
+            **viewer_args
+        )

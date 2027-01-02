@@ -136,7 +136,7 @@ def init_grobid():
         st.stop()
 
     grobid_client = GrobidClient(
-        grobid_server=os.environ["GROBID_URL"],
+        grobid_server=os.environ["GROBID_URL"].rstrip("/"),  # the client appends "/api/..."
         coordinates=["p", "s", "persName", "biblStruct", "figure", "formula", "head", "note", "title", "ref",
                      "affiliation"],
         sleep_time=5,
